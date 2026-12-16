@@ -14,6 +14,48 @@ internal static class ShellRename
     private const uint FOF_SILENT = 0x0004;
     private const uint FOF_NOERRORUI = 0x0400;
     private const uint FOFX_EARLYFAILURE = 0x00100000;
+    private const uint FOF_ALLOWUNDO = 0x0040;
+    private const uint FOF_WANTNUKEWARNING = 0x4000;
+    private const uint FOFX_RECYCLEONDELETE = 0x00080000;
+
+    internal static void RecycleBatch(string[] paths)
+    {
+        // GrooveClean runs on a worker; Shell COM operations must run on an STA.
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            var items = new List<IShellItem>();
+            IFileOperation? operation = null;
+            try
+            {
+                operation = (IFileOperation)new FileOperationComObject();
+                // Explicitly request recycling and warn if Windows cannot recycle a file.
+                // Do not suppress the warning or request permanent deletion.
+                operation.SetOperationFlags(FOF_ALLOWUNDO | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE |
+                    FOF_WANTNUKEWARNING | FOFX_EARLYFAILURE);
+                foreach (var path in paths)
+                {
+                    var iid = typeof(IShellItem).GUID;
+                    SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var item);
+                    items.Add(item);
+                    operation.DeleteItem(item, IntPtr.Zero);
+                }
+                operation.PerformOperations();
+                operation.GetAnyOperationsAborted(out var aborted);
+                if (aborted) throw new IOException("Recycle Bin operation was cancelled.");
+            }
+            catch (Exception ex) { error = ex; }
+            finally
+            {
+                foreach (var item in items) Marshal.ReleaseComObject(item);
+                if (operation is not null) Marshal.ReleaseComObject(operation);
+            }
+        });
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        worker.Join();
+        if (error is not null) throw new IOException("Could not move all originals to the Recycle Bin: " + error.Message, error);
+    }
 
     internal static void RenameBatch(IReadOnlyList<RenameFromTags.RenamePlan> plans)
     {
@@ -26,7 +68,7 @@ internal static class ShellRename
         {
             Execute(plans.Select(p => (p.Source, p.TargetName)).ToArray(), recordUndo: true);
             if (plans.Any(p => !HasExactFileName(p.Source, p.TargetName)))
-                throw new IOException("Mindestens eine Umbenennung wurde nicht ausgeführt.");
+                throw new IOException("At least one rename was not completed.");
         }
         catch (Exception originalError)
         {
@@ -44,19 +86,19 @@ internal static class ShellRename
                 if (completed.Length > 0)
                     Execute(completed, recordUndo: false);
                 if (plans.Any(p => !HasExactFileName(p.Source, Path.GetFileName(p.Source))))
-                    throw new IOException("Nicht alle ursprünglichen Dateinamen konnten wiederhergestellt werden.");
+                    throw new IOException("Not all original filenames could be restored.");
             }
             catch (Exception rollbackError)
             {
                 throw new IOException(
-                    "Die Umbenennung ist fehlgeschlagen und das Zurückrollen war unvollständig. " +
-                    "Bitte die Dateinamen manuell kontrollieren. " + rollbackError.Message,
+                    "Renaming failed and rollback was incomplete. " +
+                    "Please check the filenames manually. " + rollbackError.Message,
                     new AggregateException(originalError, rollbackError));
             }
 
             throw new IOException(
-                "Die Umbenennung ist fehlgeschlagen. Bereits geänderte Namen wurden zurückgesetzt. " +
-                "Bitte die Explorer-Rückgängig-Historie vor weiteren Aktionen prüfen. " + originalError.Message,
+                "Renaming failed. Changed filenames were restored. " +
+                "Please check the Explorer undo history before further actions. " + originalError.Message,
                 originalError);
         }
     }
@@ -96,7 +138,7 @@ internal static class ShellRename
             operation.PerformOperations();
             operation.GetAnyOperationsAborted(out bool aborted);
             if (aborted)
-                throw new IOException("Die Windows-Dateioperation wurde abgebrochen.");
+                throw new IOException("The Windows file operation was cancelled.");
         }
         finally
         {
@@ -143,7 +185,7 @@ internal static class ShellRename
         void MoveItems(IntPtr items, IntPtr destinationFolder);
         void CopyItem(IntPtr item, IntPtr destinationFolder, [MarshalAs(UnmanagedType.LPWStr)] string copyName, IntPtr progressSink);
         void CopyItems(IntPtr items, IntPtr destinationFolder);
-        void DeleteItem(IntPtr item, IntPtr progressSink);
+        void DeleteItem(IShellItem item, IntPtr progressSink);
         void DeleteItems(IntPtr items);
         void NewItem(IntPtr destinationFolder, uint attributes,
             [MarshalAs(UnmanagedType.LPWStr)] string name,

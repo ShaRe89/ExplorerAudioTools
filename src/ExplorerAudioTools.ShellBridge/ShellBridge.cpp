@@ -12,13 +12,15 @@
 
 namespace
 {
-// Both CLSIDs must match Install-ExplorerAudioTools.cmd.
+// All CLSIDs must match Install-ExplorerAudioTools.cmd.
 // A separate class identity lets Explorer dispatch each verb reliably.
 constexpr CLSID kClsidRenameFromTags = {0xc78ffb2a, 0x2ceb, 0x475c,
     {0x92, 0xd9, 0xf8, 0x6a, 0x59, 0xc1, 0x06, 0x74}};
 constexpr CLSID kClsidTagsFromFilename = {0xb8a64e28, 0x7451, 0x47c8,
     {0x86, 0xda, 0x8e, 0x94, 0xe7, 0x61, 0xd0, 0xc1}};
-enum class Action { RenameFromTags, TagsFromFilename };
+constexpr CLSID kClsidGrooveClean = {0x3ec8c82a, 0xb333, 0x464e,
+    {0x9c, 0x6f, 0xfe, 0x46, 0x41, 0x02, 0xe9, 0x1d}};
+enum class Action { RenameFromTags, TagsFromFilename, GrooveClean };
 HMODULE g_module = nullptr;
 std::atomic<long> g_objects{0};
 std::atomic<long> g_locks{0};
@@ -95,6 +97,8 @@ HRESULT StartBatch(const std::wstring& manifest, Action action)
     std::wstring command = L"\"" + exe + L"\"";
     if (action == Action::TagsFromFilename)
         command += L" --tags-from-filename";
+    else if (action == Action::GrooveClean)
+        command += L" --grooveclean";
     command += L" --selection-file \"" + manifest + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -274,6 +278,8 @@ STDAPI DllGetClassObject(
         action = Action::RenameFromTags;
     else if (IsEqualCLSID(clsid, kClsidTagsFromFilename))
         action = Action::TagsFromFilename;
+    else if (IsEqualCLSID(clsid, kClsidGrooveClean))
+        action = Action::GrooveClean;
     else
         return CLASS_E_CLASSNOTAVAILABLE;
     Factory* factory = new (std::nothrow) Factory(action);

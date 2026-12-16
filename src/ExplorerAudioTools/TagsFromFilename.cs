@@ -30,22 +30,22 @@ internal static class TagsFromFilename
     {
         var source = Path.GetFullPath(suppliedPath);
         if (!File.Exists(source))
-            throw new FileNotFoundException("MP3-Datei nicht gefunden.", source);
+            throw new FileNotFoundException("MP3 file not found.", source);
         if (!string.Equals(Path.GetExtension(source), ".mp3", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Nur MP3-Dateien erlaubt: " + source);
+            throw new InvalidOperationException("Only MP3 files are supported: " + source);
         if ((File.GetAttributes(source) & FileAttributes.ReadOnly) != 0)
-            throw new IOException("Schreibgeschützte Datei: " + source);
+            throw new IOException("Read-only file: " + source);
 
         var stem = Path.GetFileNameWithoutExtension(source);
         // The first exact delimiter separates Artist from Title.
         var separator = stem.IndexOf(" - ", StringComparison.Ordinal);
         if (separator < 1)
-            throw new InvalidDataException("Dateiname hat nicht das Format 'Künstler - Titel.mp3': " + source);
+            throw new InvalidDataException("Filename does not match 'Artist - Title.mp3': " + source);
 
         var artist = stem[..separator].Trim();
         var title = stem[(separator + 3)..].Trim();
         if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
-            throw new InvalidDataException("Künstler oder Titel fehlt im Dateinamen: " + source);
+            throw new InvalidDataException("Artist or title is missing from the filename: " + source);
 
         using var audio = TagLib.File.Create(source);
         // Do not use audio.Tag, which merges metadata from multiple tag types.
@@ -83,9 +83,9 @@ internal static class TagsFromFilename
                     using (var audio = TagLib.File.Create(item.Source))
                     {
                         var v2 = audio.GetTag(TagLib.TagTypes.Id3v2, true)
-                            ?? throw new InvalidOperationException("ID3v2-Tag konnte nicht erstellt werden: " + item.Source);
+                            ?? throw new InvalidOperationException("Could not create ID3v2 tag: " + item.Source);
                         var v1 = audio.GetTag(TagLib.TagTypes.Id3v1, true)
-                            ?? throw new InvalidOperationException("ID3v1-Tag konnte nicht erstellt werden: " + item.Source);
+                            ?? throw new InvalidOperationException("Could not create ID3v1 tag: " + item.Source);
 
                         // Only overwrite Artist and Title. Existing Album, Year,
                         // Comments, Cover and other metadata should be preserved.
@@ -101,15 +101,15 @@ internal static class TagsFromFilename
                         var savedV2 = check.GetTag(TagLib.TagTypes.Id3v2, false);
                         var savedV1 = check.GetTag(TagLib.TagTypes.Id3v1, false);
                         if (!Matches(savedV2, item.Artist, item.Title))
-                            throw new IOException("ID3v2-Schreibprüfung fehlgeschlagen: " + item.Source);
+                            throw new IOException("ID3v2 write verification failed: " + item.Source);
                         if (savedV1 is null)
-                            throw new IOException("ID3v1 wurde nicht gespeichert: " + item.Source);
+                            throw new IOException("ID3v1 was not saved: " + item.Source);
                         // For simple ASCII values that fit, require exact ID3v1
                         // roundtrip. Longer/non-ASCII strings are format-limited.
                         if (CanCompareId3v1Exactly(item.Artist) &&
                             CanCompareId3v1Exactly(item.Title) &&
                             !Matches(savedV1, item.Artist, item.Title))
-                            throw new IOException("ID3v1-Schreibprüfung fehlgeschlagen: " + item.Source);
+                            throw new IOException("ID3v1 write verification failed: " + item.Source);
                     }
                 }
             }
@@ -126,11 +126,11 @@ internal static class TagsFromFilename
                 {
                     preserveBackups = true;
                     throw new IOException(
-                        "Tag-Schreiben fehlgeschlagen. Der Rollback ist unvollständig! " +
-                        "Originalkopien liegen in: " + backupDir + Environment.NewLine +
+                        "Tag writing failed. Rollback is incomplete! " +
+                        "Original backups are located in: " + backupDir + Environment.NewLine +
                         string.Join(Environment.NewLine, failures), writeError);
                 }
-                throw new IOException("Tag-Schreiben fehlgeschlagen. Originaldateien wurden wiederhergestellt. " +
+                throw new IOException("Tag writing failed. Original files were restored. " +
                     writeError.Message, writeError);
             }
         }

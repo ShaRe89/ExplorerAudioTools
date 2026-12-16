@@ -18,28 +18,34 @@ internal static class Program
             var arguments = new List<string>(args);
             var preview = false;
             var fromFilename = false;
+            var grooveClean = false;
             while (arguments.Count > 0)
             {
                 if (arguments[0] == "--dry-run")
                     preview = true;
                 else if (arguments[0] == "--tags-from-filename")
                     fromFilename = true;
+                else if (arguments[0] == "--grooveclean")
+                    grooveClean = true;
                 else
                     break;
                 arguments.RemoveAt(0);
             }
 
+            if (fromFilename && grooveClean)
+                throw new ArgumentException("Only one action per invocation is allowed.");
+
             string[] paths = arguments.ToArray();
             if (paths.Length > 0 && paths[0] == "--selection-file")
             {
                 if (paths.Length != 2)
-                    throw new ArgumentException("Ungültige Explorer-Auswahldatei-Parameter.");
+                    throw new ArgumentException("Invalid Explorer selection manifest parameters.");
 
                 var manifestPath = Path.GetFullPath(paths[1]);
                 try
                 {
                     if (new FileInfo(manifestPath).Length > 16 * 1024 * 1024)
-                        throw new InvalidDataException("Die Explorer-Auswahldatei ist zu groß.");
+                        throw new InvalidDataException("The Explorer selection manifest is too large.");
                     paths = File.ReadAllLines(manifestPath, Encoding.Unicode);
                 }
                 finally
@@ -50,11 +56,30 @@ internal static class Program
             }
 
             if (paths.Length == 0 || paths.Any(string.IsNullOrWhiteSpace))
-                throw new InvalidOperationException("Mindestens eine gültige MP3-Datei angeben.");
+                throw new InvalidOperationException("Specify at least one valid audio file.");
 
             var normalized = paths.Select(Path.GetFullPath).ToArray();
             if (normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
-                throw new InvalidOperationException("Dieselbe Datei wurde mehrfach übergeben. Abbruch ohne Änderungen.");
+                throw new InvalidOperationException("The same file was supplied more than once. No changes were made.");
+
+            if (grooveClean)
+            {
+                var batch = GrooveClean.Prepare(normalized);
+                if (preview)
+                {
+                    var summary = string.Join(Environment.NewLine,
+                        batch.Plans.Select(p => $"{p.Source}  →  {p.Destination}"));
+                    MessageBox.Show(summary, "ExplorerAudioTools – Preview (no changes)",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    var bitrate = batch.Plans.Any(p => p.IsMp3) ? GrooveCleanProgress.SelectBitrate() : 320;
+                    if (bitrate is null) return 0;
+                    GrooveCleanProgress.Run(batch, bitrate.Value);
+                }
+                return 0;
+            }
 
             if (fromFilename)
             {
@@ -64,8 +89,8 @@ internal static class Program
                 {
                     var summary = string.Join(Environment.NewLine,
                         changes.Select(p => $"{Path.GetFileName(p.Source)}  →  Artist: {p.Artist}; Title: {p.Title}"
-                            + (p.NeedsUpdate ? "" : " (bereits korrekt)")));
-                    MessageBox.Show(summary, "ExplorerAudioTools – Vorschau (keine Änderungen)",
+                            + (p.NeedsUpdate ? "" : " (already correct)")));
+                    MessageBox.Show(summary, "ExplorerAudioTools – Preview (no changes)",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
@@ -86,17 +111,17 @@ internal static class Program
 
                 var destination = Path.Combine(Path.GetDirectoryName(plan.Source)!, plan.TargetName);
                 if (!destinations.Add(destination))
-                    throw new IOException("Mehrere Dateien würden denselben Zielnamen erhalten: " + destination);
+                    throw new IOException("Multiple files would receive the same destination name: " + destination);
                 plans.Add(plan);
             }
 
             if (preview)
             {
                 var summary = plans.Count == 0
-                    ? "Keine Umbenennung erforderlich."
+                    ? "No renames required."
                     : string.Join(Environment.NewLine,
                         plans.Select(p => $"{Path.GetFileName(p.Source)}  →  {p.TargetName}"));
-                MessageBox.Show(summary, "ExplorerAudioTools – Vorschau (keine Änderungen)",
+                MessageBox.Show(summary, "ExplorerAudioTools – Preview (no changes)",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }

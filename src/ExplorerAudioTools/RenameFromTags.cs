@@ -10,11 +10,11 @@ internal static class RenameFromTags
     {
         var source = Path.GetFullPath(suppliedPath);
         if (!File.Exists(source))
-            throw new FileNotFoundException("MP3-Datei nicht gefunden.", source);
+            throw new FileNotFoundException("MP3 file not found.", source);
         if (!string.Equals(Path.GetExtension(source), ".mp3", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Aktuell werden nur MP3-Dateien unterstützt.");
+            throw new InvalidOperationException("Only MP3 files are currently supported.");
         if ((File.GetAttributes(source) & FileAttributes.ReadOnly) != 0)
-            throw new IOException("Die MP3-Datei ist schreibgeschützt.");
+            throw new IOException("The MP3 file is read-only.");
 
         string artist;
         string title;
@@ -25,7 +25,7 @@ internal static class RenameFromTags
             // Request the ID3v2 tag explicitly and NEVER create a missing tag.
             var tag = audio.GetTag(TagLib.TagTypes.Id3v2, false) as TagLib.Id3v2.Tag;
             if (tag is null)
-                throw new InvalidOperationException("Kein ID3v2-Tag vorhanden (ID3v1 wird ignoriert).");
+                throw new InvalidOperationException("No ID3v2 tag found (ID3v1 is ignored).");
 
             artist = string.Join("; ", tag.Performers ?? Array.Empty<string>()).Trim();
             title = (tag.Title ?? string.Empty).Trim();
@@ -33,12 +33,12 @@ internal static class RenameFromTags
 
         if (string.IsNullOrWhiteSpace(artist) || string.IsNullOrWhiteSpace(title))
             throw new InvalidOperationException(
-                "ID3v2 Artist oder Title fehlt. Keine Datei wurde umbenannt.");
+                "ID3v2 artist or title is missing. No files were renamed.");
 
         var newName = $"{artist} - {title}.mp3";
         if (newName.Length > 255 || newName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             newName.EndsWith(' ') || newName.EndsWith('.'))
-            throw new InvalidOperationException("Ungültiger oder zu langer Dateiname aus den ID3v2-Tags: " + newName);
+            throw new InvalidOperationException("Invalid or excessively long filename from ID3v2 tags: " + newName);
 
         var currentName = Path.GetFileName(source);
         if (string.Equals(newName, currentName, StringComparison.Ordinal))
@@ -48,7 +48,7 @@ internal static class RenameFromTags
         // Case-only renames are permitted; Windows file systems are generally case insensitive.
         if (!string.Equals(source, destination, StringComparison.OrdinalIgnoreCase) &&
             (File.Exists(destination) || Directory.Exists(destination)))
-            throw new IOException("Zieldatei existiert bereits. Keine Umbenennung: " + destination);
+            throw new IOException("Destination already exists. No rename performed: " + destination);
 
         return new RenamePlan(source, newName);
     }
