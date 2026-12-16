@@ -19,6 +19,7 @@ internal static class Program
             var preview = false;
             var fromFilename = false;
             var grooveClean = false;
+            var convertToMp3 = false;
             while (arguments.Count > 0)
             {
                 if (arguments[0] == "--dry-run")
@@ -27,12 +28,14 @@ internal static class Program
                     fromFilename = true;
                 else if (arguments[0] == "--grooveclean")
                     grooveClean = true;
+                else if (arguments[0] == "--convert-to-mp3")
+                    convertToMp3 = true;
                 else
                     break;
                 arguments.RemoveAt(0);
             }
 
-            if (fromFilename && grooveClean)
+            if (new[] { fromFilename, grooveClean, convertToMp3 }.Count(active => active) > 1)
                 throw new ArgumentException("Only one action per invocation is allowed.");
 
             string[] paths = arguments.ToArray();
@@ -62,6 +65,25 @@ internal static class Program
             if (normalized.Distinct(StringComparer.OrdinalIgnoreCase).Count() != normalized.Length)
                 throw new InvalidOperationException("The same file was supplied more than once. No changes were made.");
 
+            if (convertToMp3)
+            {
+                var batch = ConvertToMp3.Prepare(normalized);
+                if (preview)
+                {
+                    var summary = string.Join(Environment.NewLine,
+                        batch.Plans.Select(p => $"{p.Source}  →  {p.Destination}"));
+                    MessageBox.Show(summary, "ExplorerAudioTools – Preview (no changes)",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    var bitrate = AudioProgress.SelectBitrate("Convert to MP3", "A new MP3 will be created. Original FLAC, WAV and AIFF files will remain unchanged.");
+                    if (bitrate is null) return 0;
+                    AudioProgress.Run("Convert to MP3", progress => ConvertToMp3.ApplyBatch(batch, bitrate.Value, progress));
+                }
+                return 0;
+            }
+
             if (grooveClean)
             {
                 var batch = GrooveClean.Prepare(normalized);
@@ -74,9 +96,9 @@ internal static class Program
                 }
                 else
                 {
-                    var bitrate = batch.Plans.Any(p => p.IsMp3) ? GrooveCleanProgress.SelectBitrate() : 320;
+                    var bitrate = batch.Plans.Any(p => p.IsMp3) ? AudioProgress.SelectBitrate("GrooveClean MP3 encoding", "Verified output: -clean.mp3 / -clean.wav. Originals will be moved to the Recycle Bin.") : 320;
                     if (bitrate is null) return 0;
-                    GrooveCleanProgress.Run(batch, bitrate.Value);
+                    AudioProgress.Run("GrooveClean", progress => GrooveClean.ApplyBatch(batch, bitrate.Value, progress));
                 }
                 return 0;
             }

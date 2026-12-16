@@ -4,13 +4,15 @@ using System.Windows.Forms;
 
 namespace ExplorerAudioTools;
 
-internal static class GrooveCleanProgress
+internal sealed record AudioProgressUpdate(string Status, double? Percent = null);
+
+internal static class AudioProgress
 {
-    internal static int? SelectBitrate()
+    internal static int? SelectBitrate(string action, string description)
     {
         using var form = new Form
         {
-            Text = "ExplorerAudioTools – GrooveClean MP3 encoding",
+            Text = "ExplorerAudioTools – " + action,
             StartPosition = FormStartPosition.CenterScreen,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false, MinimizeBox = false,
@@ -20,7 +22,7 @@ internal static class GrooveCleanProgress
         var high = new RadioButton { Left = 16, Top = 40, Width = 150, Checked = true, Text = "320 kbps" };
         var low = new RadioButton { Left = 170, Top = 40, Width = 150, Text = "192 kbps" };
         var note = new Label { Left = 16, Top = 72, Width = 318, Height = 43,
-            Text = "Verified output: -clean.mp3 / -clean.wav. Originals will be moved to the Recycle Bin." };
+            Text = description };
         var start = new Button { Left = 174, Top = 130, Width = 76, Text = "Start", DialogResult = DialogResult.OK };
         var cancel = new Button { Left = 258, Top = 130, Width = 76, Text = "Cancel", DialogResult = DialogResult.Cancel };
         form.Controls.AddRange([question, high, low, note, start, cancel]);
@@ -28,11 +30,11 @@ internal static class GrooveCleanProgress
         return form.ShowDialog() == DialogResult.OK ? (high.Checked ? 320 : 192) : null;
     }
 
-    internal static void Run(GrooveClean.Batch batch, int mp3Bitrate)
+    internal static void Run(string action, Action<IProgress<AudioProgressUpdate>> process)
     {
         using var form = new Form
         {
-            Text = "ExplorerAudioTools – GrooveClean",
+            Text = "ExplorerAudioTools – " + action,
             StartPosition = FormStartPosition.CenterScreen,
             FormBorderStyle = FormBorderStyle.FixedDialog,
             MaximizeBox = false,
@@ -53,7 +55,7 @@ internal static class GrooveCleanProgress
         form.FormClosing += (_, e) => { if (!completed) e.Cancel = true; };
         form.Shown += async (_, _) =>
         {
-            var progress = new Progress<GrooveClean.ProgressUpdate>(update =>
+            var progress = new Progress<AudioProgressUpdate>(update =>
             {
                 if (label.IsDisposed) return;
                 label.Text = update.Status;
@@ -69,7 +71,7 @@ internal static class GrooveCleanProgress
                     percentage.Text = "—";
                 }
             });
-            try { await Task.Run(() => GrooveClean.ApplyBatch(batch, mp3Bitrate, progress)); }
+            try { await Task.Run(() => process(progress)); }
             catch (Exception ex) { error = ex; }
             finally { completed = true; form.Close(); }
         };

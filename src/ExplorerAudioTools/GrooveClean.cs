@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO;
 
 namespace ExplorerAudioTools;
@@ -8,7 +6,6 @@ internal static class GrooveClean
 {
     internal sealed record Plan(string Source, string Destination, bool IsMp3, long Length, DateTime LastWriteUtc);
     internal sealed record Batch(string Executable, string? FFmpeg, Plan[] Plans);
-    internal sealed record ProgressUpdate(string Status, double? Percent = null);
     private sealed record Staged(Plan Plan, string Output, string Backup);
 
     internal static Batch Prepare(string[] sources)
@@ -32,33 +29,9 @@ internal static class GrooveClean
                 throw new IOException("Destination conflict; no files will be overwritten: " + destination);
             plans.Add(new Plan(source, destination, mp3, info.Length, info.LastWriteTimeUtc));
         }
-        var grooveClean = FindExecutable("EXPLORERAUDIOTOOLS_GROOVECLEAN", "grooveclean-win64.exe", "grooveclean.exe");
-        var ffmpeg = plans.Any(p => p.IsMp3) ? FindExecutable("EXPLORERAUDIOTOOLS_FFMPEG", "ffmpeg.exe") : null;
+        var grooveClean = ExternalAudioTool.FindExecutable("EXPLORERAUDIOTOOLS_GROOVECLEAN", "grooveclean-win64.exe", "grooveclean.exe");
+        var ffmpeg = plans.Any(p => p.IsMp3) ? ExternalAudioTool.FindExecutable("EXPLORERAUDIOTOOLS_FFMPEG", "ffmpeg.exe") : null;
         return new Batch(grooveClean, ffmpeg, plans.ToArray());
-    }
-
-    private static string FindExecutable(string variable, params string[] names)
-    {
-        var configured = Environment.GetEnvironmentVariable(variable);
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            var path = configured.Trim().Trim('"');
-            if (Path.IsPathFullyQualified(path) && File.Exists(path)) return path;
-            throw new FileNotFoundException($"{variable} does not point to an existing executable: {path}");
-        }
-        var directories = new[] { AppContext.BaseDirectory }.Concat(
-            (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator));
-        foreach (var directory in directories)
-        {
-            var folder = directory.Trim().Trim('"');
-            if (folder.Length == 0 || !Path.IsPathFullyQualified(folder)) continue;
-            foreach (var name in names)
-            {
-                var path = Path.Combine(folder, name);
-                if (File.Exists(path)) return path;
-            }
-        }
-        throw new FileNotFoundException($"{names[0]} not found. Place it next to ExplorerAudioTools.exe, add it to PATH or set {variable}.");
     }
 
     private static void EnsureUnchanged(Plan plan)
@@ -68,7 +41,7 @@ internal static class GrooveClean
             throw new IOException("The original file has changed since validation: " + plan.Source);
     }
 
-    internal static void ApplyBatch(Batch batch, int mp3Bitrate, IProgress<ProgressUpdate>? progress = null)
+    internal static void ApplyBatch(Batch batch, int mp3Bitrate, IProgress<AudioProgressUpdate>? progress = null)
     {
         if (mp3Bitrate is not (192 or 320)) throw new ArgumentOutOfRangeException(nameof(mp3Bitrate));
         var stagingFolders = new List<string>();
@@ -113,7 +86,7 @@ internal static class GrooveClean
                 {
                     progress?.Report(new(prefix + $" – Encoding {mp3Bitrate} kbps CBR MP3"));
                     result = Path.Combine(folder, "restored.mp3");
-                    Run(batch.FFmpeg!, ["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-n", "-i", cleaned,
+                    ExternalAudioTool.Run(batch.FFmpeg!, ["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-n", "-i", cleaned,
                         "-i", plan.Source, "-map", "0:a:0", "-map", "1:v?", "-map_metadata", "1", "-map_chapters", "1",
                         "-c:a", "libmp3lame", "-b:a", $"{mp3Bitrate}k", "-abr", "0", "-c:v", "copy", "-id3v2_version", "3",
                         "-write_id3v1", "1", result]);
@@ -194,34 +167,8 @@ internal static class GrooveClean
         }
     }
 
-    private static void Decode(string ffmpeg, string source, string destination) => Run(ffmpeg,
+    private static void Decode(string ffmpeg, string source, string destination) => ExternalAudioTool.Run(ffmpeg,
         ["-nostdin", "-hide_banner", "-loglevel", "error", "-xerror", "-n", "-i", source,
          "-map", "0:a:0", "-vn", "-c:a", "pcm_f32le", destination]);
 
-    private static void Run(string executable, string[] arguments)
-    {
-        var info = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(executable)!
-        };
-        foreach (var argument in arguments) info.ArgumentList.Add(argument);
-        var log = new ConcurrentQueue<string>();
-        void Receive(string? line)
-        {
-            if (string.IsNullOrWhiteSpace(line)) return;
-            log.Enqueue(line.Trim());
-            while (log.Count > 30) log.TryDequeue(out _);
-        }
-        using var process = new Process { StartInfo = info };
-        process.OutputDataReceived += (_, e) => Receive(e.Data);
-        process.ErrorDataReceived += (_, e) => Receive(e.Data);
-        if (!process.Start()) throw new IOException("Failed to start: " + executable);
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-            throw new IOException($"{Path.GetFileName(executable)} failed (exit code {process.ExitCode})." +
-                Environment.NewLine + string.Join(Environment.NewLine, log));
-    }
 }

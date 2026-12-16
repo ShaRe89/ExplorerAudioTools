@@ -20,7 +20,9 @@ constexpr CLSID kClsidTagsFromFilename = {0xb8a64e28, 0x7451, 0x47c8,
     {0x86, 0xda, 0x8e, 0x94, 0xe7, 0x61, 0xd0, 0xc1}};
 constexpr CLSID kClsidGrooveClean = {0x3ec8c82a, 0xb333, 0x464e,
     {0x9c, 0x6f, 0xfe, 0x46, 0x41, 0x02, 0xe9, 0x1d}};
-enum class Action { RenameFromTags, TagsFromFilename, GrooveClean };
+constexpr CLSID kClsidConvertToMp3 = {0x04ebe557, 0xa07a, 0x4563,
+    {0xbe, 0x09, 0xd0, 0x41, 0xea, 0x36, 0xa0, 0x30}};
+enum class Action { RenameFromTags, TagsFromFilename, GrooveClean, ConvertToMp3 };
 HMODULE g_module = nullptr;
 std::atomic<long> g_objects{0};
 std::atomic<long> g_locks{0};
@@ -99,6 +101,8 @@ HRESULT StartBatch(const std::wstring& manifest, Action action)
         command += L" --tags-from-filename";
     else if (action == Action::GrooveClean)
         command += L" --grooveclean";
+    else if (action == Action::ConvertToMp3)
+        command += L" --convert-to-mp3";
     command += L" --selection-file \"" + manifest + L"\"";
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -280,6 +284,8 @@ STDAPI DllGetClassObject(
         action = Action::TagsFromFilename;
     else if (IsEqualCLSID(clsid, kClsidGrooveClean))
         action = Action::GrooveClean;
+    else if (IsEqualCLSID(clsid, kClsidConvertToMp3))
+        action = Action::ConvertToMp3;
     else
         return CLASS_E_CLASSNOTAVAILABLE;
     Factory* factory = new (std::nothrow) Factory(action);
